@@ -58,6 +58,7 @@
     </div>
     <input type="text" id="memo" lang="ja" inputmode="text" autocomplete="on" autocorrect="on" autocapitalize="none" spellcheck="true" enterkeyhint="done" placeholder="メモ(例: コピー用紙・領収書あり)">
     <button class="primary" id="add" style="width:100%;margin-top:6px">記録する</button>
+    <button id="cancel" class="hide" style="width:100%;margin-top:6px">編集をやめる</button>
   </div>
   <div class="card">
     <select id="listMonth"></select>
@@ -153,7 +154,7 @@ function render(){
   for(const e of sorted()){
     run += sign(e.kind)*e.amount;
     if(e.date.slice(0,7)!==m) continue;
-    rows += `<tr><td>${e.date.slice(5).replace('-','/')} ${label(e.kind)}<span class="memo">${esc(e.memo)}</span></td>
+    rows += `<tr data-eid="${e.id}" style="cursor:pointer${e.id===editingId?';background:var(--bg)':''}"><td>${e.date.slice(5).replace('-','/')} ${label(e.kind)}<span class="memo">${esc(e.memo)}</span></td>
       <td class="${sign(e.kind)>0?'in':'out'}">${sign(e.kind)>0?'+':'-'}${e.amount.toLocaleString()}</td>
       <td>${run.toLocaleString()}</td><td><button class="del" data-id="${e.id}">×</button></td></tr>`;
   }
@@ -179,8 +180,23 @@ function add(k, amount, memo, date){
   save();
 }
 $('kinds').innerHTML = KINDS.map(x=>`<button data-k="${x.k}">${x.label}</button>`).join('');
-$('kinds').onclick = e => { const k=e.target.dataset.k; if(!k) return; kind=k;
-  [...$('kinds').children].forEach(b=>b.classList.toggle('on',b.dataset.k===k)); };
+function setKind(k){ kind=k;
+  [...$('kinds').children].forEach(b=>b.classList.toggle('on',b.dataset.k===k)); }
+$('kinds').onclick = e => { const k=e.target.dataset.k; if(k) setKind(k); };
+// 編集モード(一覧の行をタップ → フォームに読み込み → 更新)
+let editingId = null;
+function endEdit(){
+  editingId = null; $('add').textContent='記録する'; $('cancel').classList.add('hide');
+  $('amount').value=''; $('memo').value=''; render();
+}
+function startEdit(id){
+  const e = data.entries.find(x=>x.id==id); if(!e) return;
+  editingId = e.id; setKind(e.kind);
+  $('date').value=e.date; $('amount').value=e.amount; $('memo').value=e.memo||'';
+  $('add').textContent='更新する'; $('cancel').classList.remove('hide');
+  render(); window.scrollTo({top:0,behavior:'smooth'});
+}
+$('cancel').onclick = endEdit;
 $('kinds').querySelector('[data-k="売上"]').classList.add('on');
 $('date').value = ymd(new Date());
 
@@ -188,11 +204,18 @@ $('morning').onclick = () => { add('釣銭',10000,'朝の釣銭',$('date').value
 $('add').onclick = () => {
   const a = parseInt($('amount').value,10);
   if(!a||a<=0){ alert('金額を入れてください'); return; }
+  if(editingId){
+    const e = data.entries.find(x=>x.id===editingId);
+    Object.assign(e,{date:$('date').value, kind, memo:$('memo').value.trim(), amount:a});
+    editingId = null; $('add').textContent='記録する'; $('cancel').classList.add('hide');
+    $('amount').value=''; $('memo').value=''; save(); return;
+  }
   add(kind, a, $('memo').value.trim(), $('date').value);
   $('amount').value=''; $('memo').value='';
 };
-$('list').onclick = e => { const id=e.target.dataset.id; if(!id) return;
-  if(confirm('この記録を削除しますか?')){ data.entries=data.entries.filter(x=>x.id!=id); save(); } };
+$('list').onclick = e => { const id=e.target.dataset.id;
+  if(id){ if(confirm('この記録を削除しますか?')){ data.entries=data.entries.filter(x=>x.id!=id); if(editingId==id) endEdit(); else save(); } return; }
+  const tr = e.target.closest('tr[data-eid]'); if(tr) startEdit(tr.dataset.eid); };
 $('listMonth').onchange = render; $('sumMonth').onchange = render;
 $('count').onchange = () => { const v=$('count').value; const m=$('sumMonth').value;
   if(v==='') delete data.counts[m]; else data.counts[m]=parseInt(v,10); save(); };
